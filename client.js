@@ -1,7 +1,7 @@
 window.__ModuleLoader__.load({
   id: 'dsh-hero-motto',
   factory(require) {
-    console.info('[hero-motto] client v2.3.4 loaded');
+    console.info('[hero-motto] client v2.4.1 loaded');
     const React = require('react');
     const h = React.createElement;
     const useSyncExternalStore = React.useSyncExternalStore || React.unstable_useSyncExternalStore;
@@ -57,6 +57,10 @@ window.__ModuleLoader__.load({
         display: '显示',
         accent: '主题色',
         accentPick: '自定义颜色',
+        emGradient: '强调词渐变',
+        emGradientOn: '启用渐变',
+        emGradientFlow: '渐变流动',
+        emGradientHint: '只给 [方括号] 内的文字上渐变，正文颜色不变。',
         phrasePlaceholder: '写一句想在新会话界面看到的话',
         align: '对齐方式',
         alignLabel: { left: '左对齐', center: '居中', right: '右对齐' },
@@ -130,6 +134,10 @@ window.__ModuleLoader__.load({
         display: 'Display',
         accent: 'Accent colour',
         accentPick: 'Custom colour',
+        emGradient: 'Emphasis gradient',
+        emGradientOn: 'Enable gradient',
+        emGradientFlow: 'Animate the gradient',
+        emGradientHint: 'Paints only the text inside [brackets]; the body text keeps its colour.',
         phrasePlaceholder: 'Write a line to show on the new-session screen',
         align: 'Alignment',
         alignLabel: { left: 'Left', center: 'Center', right: 'Right' },
@@ -223,6 +231,18 @@ window.__ModuleLoader__.load({
       if (/^#?[0-9a-f]{6}$/i.test(hex)) return '#' + hex.replace('#', '').toUpperCase();
       return ACCENT_PRESETS[0];
     }
+    // The emphasis runs wear a gradient instead of the accent colour. The band is
+    // short, so it uses at most 4 stops: more than that crams colours into a
+    // narrow run and reads as mush. Closing the loop (repeating the first colour)
+    // is what lets the flow animation wrap without a visible seam.
+    const EM_MAX_STOPS = 4;
+    function emGradientCss(colors, closed) {
+      const source = Array.isArray(colors) && colors.length >= 2 ? colors : EM_GRADIENT_PALETTES.brand;
+      const list = source.slice(0, EM_MAX_STOPS);
+      const stops = closed ? list.concat(list[0]) : list;
+      return 'linear-gradient(90deg, ' + stops.join(', ') + ')';
+    }
+
     // ---- Border-marquee palettes. Six built-in presets, each 2–12 hex stops.
     // The "follow theme" source is intentionally NOT here: it degrades to a
     // plain fixed hex group (default name "品牌蓝") stored as a custom group, so
@@ -238,6 +258,19 @@ window.__ModuleLoader__.load({
       brand: ['#5B7BFE', '#7C9BFF', '#4D6BFE'],
     };
     const PRESET_LIST = ['rainbow', 'aurora', 'sunset', 'peach', 'ocean', 'cyber', 'brand'];
+    // Emphasis-gradient palettes: the same seven families, cut to at most four
+    // stops each so a short phrase still reads as a clean sweep. The marquee
+    // keeps the longer PRESET_PALETTES lists above - a band running along the
+    // whole border has room for them.
+    const EM_GRADIENT_PALETTES = {
+      rainbow: ['#FF4D4D', '#FFE600', '#36D399', '#7C5CFF'],
+      aurora: ['#22D3EE', '#34D399', '#A3E635', '#818CF8'],
+      sunset: ['#FF6B6B', '#FF8E53', '#FFD166', '#B56576'],
+      peach: ['#FFD3A5', '#FFB1A6', '#FF9AA2', '#FCBAD3'],
+      ocean: ['#00B4D8', '#0077B6', '#90E0EF', '#0096C7'],
+      cyber: ['#FF00E5', '#7A00FF', '#00E5FF', '#00FF85'],
+      brand: ['#5B7BFE', '#7C9BFF', '#4D6BFE'],
+    };
     // A custom group's colour list: sanitize each entry to a valid hex, drop the
     // rest; returns null when the result is unusable (fewer than 2 colours).
     function sanitizePaletteColors(value) {
@@ -411,6 +444,9 @@ window.__ModuleLoader__.load({
         showPreviewBadge: value.showPreviewBadge !== false,
         align: sanitizeAlign(value.align),
         accent: sanitizeAccent(value.accent),
+        emGradient: value.emGradient === true,
+        emGradientPalette: PRESET_LIST.includes(value.emGradientPalette) ? value.emGradientPalette : 'brand',
+        emGradientFlow: value.emGradientFlow === true,
         // ---- Border marquee (2.1.0) ----
         paletteMode: value.paletteMode === 'custom' ? 'custom' : 'preset',
         presetPalette: PRESET_LIST.includes(value.presetPalette) ? value.presetPalette : 'rainbow',
@@ -581,6 +617,13 @@ window.__ModuleLoader__.load({
         clearTypeTimer();
         setTyped(visible);
         typeTimer.current = setInterval(() => {
+          if (settingsRef.current.alive === false) {
+            clearTypeTimer();
+            swappingRef.current = false;
+            setTyped(null);
+            return;
+          }
+          if (typeof document !== 'undefined' && document.hidden) return;
           visible -= 1;
           if (visible > 0) {
             setTyped(visible);
@@ -592,6 +635,13 @@ window.__ModuleLoader__.load({
           let grow = 0;
           setTyped(0);
           typeTimer.current = setInterval(() => {
+            if (settingsRef.current.alive === false) {
+              clearTypeTimer();
+              swappingRef.current = false;
+              setTyped(null);
+              return;
+            }
+            if (typeof document !== 'undefined' && document.hidden) return;
             grow += 1;
             if (grow >= targetText.length) {
               clearTypeTimer();
@@ -632,6 +682,8 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         const timer = setInterval(() => {
           if (typeof document !== 'undefined' && document.hidden) return;
+          // A disabled row renders nothing: do not touch state for it.
+          if (settingsRef.current.alive === false) return;
           if (animation === 'typewriter') {
             runTypewriterSwap();
             return;
@@ -681,7 +733,8 @@ window.__ModuleLoader__.load({
       const list = settings.phrases;
       const safeIndex = Math.min(index, list.length - 1);
       const text = list[safeIndex] || '';
-      const shown = animation === 'typewriter' && typed !== null ? text.slice(0, typed) : text;
+      const typing = animation === 'typewriter' && typed !== null;
+      const shown = typing ? text.slice(0, typed) : text;
       // [bracketed] runs are emphasized; the brackets themselves are dropped.
       const rendered = renderHighlighted(shown);
       const textClass = 'hero-motto-text'
@@ -724,8 +777,15 @@ window.__ModuleLoader__.load({
           repeatCount: 'indefinite',
         }) : null));
 
+      const rootStyle = { display: 'inline-flex', alignItems: 'center', gap: 10, '--hero-motto-accent': settings.accent };
+      if (settings.emGradient) {
+        rootStyle['--hero-motto-em-stops'] = emGradientCss(EM_GRADIENT_PALETTES[settings.emGradientPalette], settings.emGradientFlow);
+      }
       return h('span', {
-        style: { display: 'inline-flex', alignItems: 'center', gap: 10, '--hero-motto-accent': settings.accent },
+        style: rootStyle,
+        // Emphasis runs read these two markers; the body text ignores them.
+        'data-hero-motto-em-gradient': settings.emGradient ? '1' : '0',
+        'data-hero-motto-em-flow': settings.emGradientFlow ? '1' : '0',
         // Read by the :has() rules above on the shipped headline element.
         'data-hero-motto-align': settings.align,
         // The mark is the sibling the badge-hiding rule keys off.
@@ -752,12 +812,27 @@ window.__ModuleLoader__.load({
               className: 'hero-motto-text hero-motto-wipeOld',
               style: wipeStyle,
             }, wipeLayerText(wipe.from)))
-          : h('span', {
-            key: index,
-            className: textClass,
-            // Weight stays the shipped headline value; family and size are ours.
-            style: styleProp,
-          }, rendered));
+          : typing
+            ? h('span', { key: 'type' + index, className: 'hero-motto-typeBox' },
+              h('span', {
+                key: 'ghost',
+                // Same classes as the live text so [emphasised] runs get the
+                // same weight and the reserved width is exact.
+                className: 'hero-motto-text hero-motto-type hero-motto-typeGhost',
+                style: styleProp,
+                'aria-hidden': true,
+              }, renderHighlighted(text)),
+              h('span', {
+                key: 'live',
+                className: textClass,
+                style: styleProp,
+              }, rendered))
+            : h('span', {
+              key: index,
+              className: textClass,
+              // Weight stays the shipped headline value; family and size are ours.
+              style: styleProp,
+            }, rendered));
     }
 
     const STYLES = [
@@ -789,6 +864,12 @@ window.__ModuleLoader__.load({
       '.hero-motto-text.hero-motto-blur.hero-motto-leave { animation: hero-motto-blur-out 0.42s cubic-bezier(0.5, 0, 0.75, 0.4) both; }',
       '.hero-motto-text.hero-motto-type { animation: none; }',
       '.hero-motto-text.hero-motto-plain { animation: none; }',
+      // Typewriter: a hidden full-phrase layer reserves the final width, so
+      // each typed character only repaints inside a fixed box and the
+      // centred hero never reflows character by character.
+      '.hero-motto-typeBox { display: inline-grid; align-items: center; }',
+      '.hero-motto-typeBox > span { grid-area: 1 / 1; display: block; white-space: nowrap; }',
+      '.hero-motto-typeGhost { visibility: hidden; }',
       // ---- Mask sweep. The outgoing line keeps its place: no fade, no lift.
       // A soft-edged cut line decelerates from left to right; the incoming
       // line sits underneath and the same cut line uncovers it in place.
@@ -816,6 +897,13 @@ window.__ModuleLoader__.load({
       // tokens that would express this are not resolvable inside the hero, so
       // var() chains silently fell back to inherit (white on dark).
       '.hero-motto-text .hero-motto-em { color: var(--hero-motto-accent, #5B7BFE); font-weight: 600; }',
+      // ---- Emphasis gradient. Only the [bracketed] runs are painted; the
+      // body text keeps the shipped colour. The stops arrive as a custom
+      // property from the hero root, so both cast layers share one band.
+      '[data-hero-motto-em-gradient="1"] .hero-motto-text .hero-motto-em { background-image: var(--hero-motto-em-stops); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; }',
+      '@keyframes hero-motto-em-slide { from { background-position: 0% 50%; } to { background-position: 200% 50%; } }',
+      '[data-hero-motto-em-gradient="1"][data-hero-motto-em-flow="1"] .hero-motto-text .hero-motto-em { background-size: 200% 100%; animation: hero-motto-em-slide 6s linear infinite; }',
+      '@media (prefers-reduced-motion: reduce) { [data-hero-motto-em-gradient="1"][data-hero-motto-em-flow="1"] .hero-motto-text .hero-motto-em { animation: none !important; } }',
       '@media (prefers-reduced-motion: reduce) { .hero-motto-text { animation: none !important; filter: none !important; } }',
       // ---- Settings card: grouped surface, section headers with captions,
       // segmented controls, toggle switches, and an inset quote field per row.
@@ -853,6 +941,10 @@ window.__ModuleLoader__.load({
       '.hero-motto-card .hero-motto-segment[aria-pressed="true"]:hover:not(:disabled) { filter: brightness(1.1); color: #fff; }',
       // Accent swatches: preset dots, a custom colour well, and a hex field.
       '.hero-motto-card .hero-motto-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }',
+      '.hero-motto-card .hero-motto-emGradients { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }',
+      '.hero-motto-card .hero-motto-emGradient { flex: none; width: 46px; height: 22px; padding: 0; border: 0.5px solid rgba(255, 255, 255, 0.22); border-radius: 6px; background-size: 100% 100%; cursor: pointer; }',
+      '.hero-motto-card .hero-motto-emGradient-active { box-shadow: 0 0 0 2px var(--dsw-alias-bg-layer-1, #1b1b1f), 0 0 0 3.5px var(--hero-motto-accent, #5B7BFE); }',
+      '.hero-motto-card .hero-motto-emGradient:disabled { opacity: 0.45; cursor: not-allowed; }',
       '.hero-motto-card .hero-motto-swatch { position: relative; flex: none; width: 28px; height: 28px; padding: 0; border: 0.5px solid rgba(255, 255, 255, 0.22); border-radius: 50%; cursor: pointer; transition: transform 0.12s ease, box-shadow 0.12s ease; }',
       '.hero-motto-card .hero-motto-swatch:hover:not(:disabled) { transform: scale(1.1); }',
       '.hero-motto-card .hero-motto-swatch-active { box-shadow: 0 0 0 2px var(--dsw-alias-bg-layer-1, #1b1b1f), 0 0 0 3.5px currentColor; }',
@@ -957,6 +1049,9 @@ window.__ModuleLoader__.load({
     let lastSnapForScan = null;
     let lastEffForScan = null;
     let lastAppliedEff = null;
+    // Set once a dead row has been cleaned; cleared when the row comes back so
+    // the next enable re-applies everything.
+    let deadCleaned = false;
     // Last data-* values written on <html>; attribute writes are skipped when
     // they would not change anything.
     let rootNs = null;
@@ -1119,22 +1214,46 @@ window.__ModuleLoader__.load({
       const alive = marqueeAliveState();
       if (alive === 'unknown') return;
       if (alive === 'dead') {
-        document.querySelectorAll('[data-composer-card]').forEach((card) => removeMottoLayers(card));
+        // A disabled row has nothing to draw: clean up once, then drop the
+        // observers. The form subscription below wakes the scanner again when
+        // the row is re-enabled.
+        if (!deadCleaned) {
+          deadCleaned = true;
+          lastAppliedEff = null;
+          document.querySelectorAll('[data-composer-card]').forEach((card) => removeMottoLayers(card));
+          if (document.documentElement) {
+            document.documentElement.setAttribute('data-motto-active', '0');
+            rootActive = '0';
+          }
+        }
+        stopMottoObservers();
         return;
       }
-      ensureMottoStyle();
+      deadCleaned = false;
+      startMottoObservers();
       const eff = currentMottoEffective();
+      const active = (eff.borderEnabled || eff.glowEnabled || eff.marqueeEnabled || eff.breatheEnabled) ? '1' : '0';
+      const wasActive = rootActive;
       // Downstream data-* on <html>: the two scopes plus a single "anything on"
       // flag, so CSS/debugging can read the live state without the settings card.
       const rootEl = document.documentElement;
       if (rootEl && rootEl.setAttribute) {
         const ns = eff.scopeNewSession ? '1' : '0';
         const chat = eff.scopeChat ? '1' : '0';
-        const active = (eff.borderEnabled || eff.glowEnabled || eff.marqueeEnabled || eff.breatheEnabled) ? '1' : '0';
         if (rootNs !== ns) { rootNs = ns; rootEl.setAttribute('data-motto-ns', ns); }
         if (rootChat !== chat) { rootChat = chat; rootEl.setAttribute('data-motto-chat', chat); }
         if (rootActive !== active) { rootActive = active; rootEl.setAttribute('data-motto-active', active); }
       }
+      if (active === '0') {
+        // Every effect is off: clean up once on the way down and then stay
+        // idle instead of querying the page on every mutation.
+        if (wasActive === '1') {
+          lastAppliedEff = null;
+          document.querySelectorAll('[data-composer-card]').forEach((card) => removeMottoLayers(card));
+        }
+        return;
+      }
+      ensureMottoStyle();
       const changed = eff !== lastAppliedEff;
       lastAppliedEff = eff;
       document.querySelectorAll('[data-composer-card]').forEach((card) => {
@@ -1145,18 +1264,46 @@ window.__ModuleLoader__.load({
     }
 
     let mottoObserver = null;
+    let mottoWatching = false;
+
+    // Only composer-card churn matters. A streaming transcript mutates the DOM
+    // constantly; rescanning for those mutations was pure idle work.
+    function isComposerNode(node) {
+      if (!node || node.nodeType !== 1) return false;
+      if (typeof node.matches === 'function' && node.matches('[data-composer-card]')) return true;
+      return typeof node.querySelector === 'function' && node.querySelector('[data-composer-card]') !== null;
+    }
+    function onMottoMutations(records) {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (isComposerNode(node)) { scheduleMottoScan(); return; }
+        }
+        for (const node of record.removedNodes) {
+          if (isComposerNode(node)) { scheduleMottoScan(); return; }
+        }
+      }
+    }
+
     function startMottoObservers() {
-      if (typeof document === 'undefined' || mottoObserver) return;
+      if (typeof document === 'undefined' || mottoWatching) return;
       if (!document.body) {
-        window.addEventListener('DOMContentLoaded', startMottoObservers);
+        window.addEventListener('DOMContentLoaded', () => {
+          if (marqueeAliveState() !== 'dead') startMottoObservers();
+        }, { once: true });
         return;
       }
-      mottoObserver = new MutationObserver(() => scheduleMottoScan());
+      mottoWatching = true;
+      mottoObserver = new MutationObserver(onMottoMutations);
       mottoObserver.observe(document.body, { childList: true, subtree: true });
       // A resize can rebuild the composer layout; re-scan once it settles.
       window.addEventListener('resize', scheduleMottoScan);
-      // Scans pause while the tab is hidden; catch up once it is visible again.
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleMottoScan(); });
+    }
+
+    function stopMottoObservers() {
+      if (!mottoWatching) return;
+      mottoWatching = false;
+      if (mottoObserver) { mottoObserver.disconnect(); mottoObserver = null; }
+      window.removeEventListener('resize', scheduleMottoScan);
     }
 
     // ---- Shared card scaffolding. Both component cards render the same
@@ -1560,6 +1707,34 @@ window.__ModuleLoader__.load({
             }),
           ),
         )),
+        cardGroup(t.emGradient,
+          h(MottoToggle, {
+            label: t.emGradientOn,
+            field: 'emGradient',
+            checked: effective.emGradient,
+            commit,
+            writable,
+          }),
+          h('p', { className: 'hero-motto-note' }, t.emGradientHint),
+          h('div', { className: 'hero-motto-emGradients' },
+            PRESET_LIST.map((key) => h('button', {
+              key,
+              type: 'button',
+              className: 'hero-motto-emGradient' + (effective.emGradientPalette === key ? ' hero-motto-emGradient-active' : ''),
+              style: { backgroundImage: emGradientCss(EM_GRADIENT_PALETTES[key]) },
+              title: t.presetLabels[key],
+              'aria-label': t.presetLabels[key],
+              'aria-pressed': effective.emGradientPalette === key,
+              disabled: !writable || !effective.emGradient,
+              onClick: () => commit('emGradientPalette', key),
+            }))),
+          h(MottoToggle, {
+            label: t.emGradientFlow,
+            field: 'emGradientFlow',
+            checked: effective.emGradientFlow,
+            commit,
+            writable,
+          })),
         cardGroup(t.display,
           h('label', { className: 'hero-motto-switchRow' },
             h('span', { className: 'hero-motto-switchText' },
@@ -1829,15 +2004,20 @@ window.__ModuleLoader__.load({
         };
 
         // ---- Border-marquee runtime wiring: the scanner reads the marquee
-        // component's form (its own bundle row). Observers start regardless:
-        // scanning no-ops while the row is disabled, and the form subscription
-        // re-applies layers when it is re-enabled without a page reload.
+        // component's form (its own bundle row). The scanner owns the observers:
+        // it attaches them while the row is alive and drops them once it is
+        // disabled, so a dead row costs nothing. The form subscription below is
+        // what wakes it again when the row is re-enabled.
         liveMottoForm = marqueeForm;
         if (marqueeForm && typeof marqueeForm.subscribe === 'function') {
           marqueeForm.subscribe(() => scheduleMottoScan());
         }
+        // Stays attached for the page lifetime: a row re-enabled while the tab
+        // is hidden has no observer to catch it, and this is its only wake-up.
+        if (typeof document !== 'undefined') {
+          document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleMottoScan(); });
+        }
         scanComposerCards();
-        startMottoObservers();
 
         // form is null only when the configForms service itself is absent; a
         // disabled row keeps its form, and HeroMotto renders null via alive

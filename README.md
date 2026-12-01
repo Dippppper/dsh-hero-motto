@@ -31,6 +31,7 @@ edit or remove the lines under **Plugins → New-session motto rotation**.
 | Alignment | Left  Center  Right, against the composer card |
 | Keyword emphasis | Wrap part of a line in `[brackets]` to paint it in the accent colour |
 | Accent colour | Six presets and a colour well |
+| Emphasis gradient | Paints only the `[bracketed]` runs with a gradient from seven palettes, four stops at most each; the body text keeps its colour. Optional slow flow |
 | Preview badge | Keep or hide the pill beside the headline |
 
 

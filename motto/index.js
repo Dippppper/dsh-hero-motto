@@ -39,6 +39,9 @@ export const Config = z.object({
   showPreviewBadge: z.boolean().default(true).volatile(),
   align: z.union(['left', 'center', 'right']).default('center').volatile(),
   accent: z.string().default('#5B7BFE').volatile(),
+  emGradient: z.boolean().default(false).volatile(),
+  emGradientPalette: z.union(['rainbow', 'aurora', 'sunset', 'peach', 'ocean', 'cyber', 'brand']).default('brand').volatile(),
+  emGradientFlow: z.boolean().default(false).volatile(),
 
   // ---- Legacy marquee fields (kept only so a pre-2.1.1 stored config that
   // carries them still validates against this schema). The marquee component
